@@ -9,6 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -126,8 +127,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.events = msg.events
 		m.health = msg.health
 		m.lastUpdate = time.Now()
+		m.err = nil
 	case errMsg:
 		m.err = msg
+		m.lastUpdate = time.Now()
 	case tickMsg:
 		return m, tea.Batch(fetchData(m.clientset, m.namespace), tickEvery())
 	}
@@ -136,7 +139,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m Model) View() string {
 	if m.width == 0 {
-		return "Loading..."
+		return "Loading... (waiting for terminal size)"
 	}
 
 	var b strings.Builder
@@ -147,6 +150,13 @@ func (m Model) View() string {
 		title += dimStyle.Render(fmt.Sprintf("  namespace: %s", m.namespace))
 	}
 	b.WriteString(title + "\n")
+
+	// Error banner (if any)
+	if m.err != nil {
+		errBanner := redStyle.Render(fmt.Sprintf("  ✗ Error: %v", m.err))
+		b.WriteString(errBanner + "\n")
+		b.WriteString(dimStyle.Render("  Check your kubeconfig and cluster connectivity. Press 'r' to retry.") + "\n")
+	}
 
 	// Health bar
 	b.WriteString(m.renderHealthBar() + "\n")
@@ -206,12 +216,18 @@ func (m Model) renderTabs() string {
 
 func (m Model) renderPods(maxLines int) string {
 	if len(m.pods) == 0 {
+		if m.err != nil {
+			return redStyle.Render("  No pods found — see error above")
+		}
+		if m.lastUpdate.IsZero() {
+			return dimStyle.Render("  Fetching pods...")
+		}
 		return dimStyle.Render("  No pods found")
 	}
 
 	var b strings.Builder
-	header := fmt.Sprintf("  %-20s %-30s %-8s %-20s %-10s %-8s",
-		"NAMESPACE", "NAME", "READY", "STATUS", "RESTARTS", "AGE")
+	header := fmt.Sprintf("  %-20s %-30s %-8s %-20s %-10s %-8s %-8s %-8s",
+		"NAMESPACE", "NAME", "READY", "STATUS", "RESTARTS", "AGE", "CPU", "MEM")
 	b.WriteString(dimStyle.Render(header) + "\n")
 
 	shown := 0
@@ -227,8 +243,11 @@ func (m Model) renderPods(maxLines int) string {
 			name = name[:25] + "..."
 		}
 
-		b.WriteString(fmt.Sprintf("  %-20s %-30s %-8s %-20s %-10d %-8s\n",
-			pod.Namespace, name, pod.Ready, statusStr, pod.Restarts, formatAge(pod.Age)))
+		cpuStr := formatQuantity(pod.CPUReq)
+		memStr := formatQuantity(pod.MemReq)
+
+		b.WriteString(fmt.Sprintf("  %-20s %-30s %-8s %-20s %-10d %-8s %-8s %-8s\n",
+			pod.Namespace, name, pod.Ready, statusStr, pod.Restarts, formatAge(pod.Age), cpuStr, memStr))
 		shown++
 	}
 
@@ -299,6 +318,13 @@ func formatAge(d time.Duration) string {
 	return fmt.Sprintf("%dd", int(d.Hours()/24))
 }
 
+func formatQuantity(q resource.Quantity) string {
+	if q.IsZero() {
+		return "-"
+	}
+	return q.String()
+}
+
 // fetchData queries the K8s API and returns a dataMsg.
 func fetchData(clientset *kubernetes.Clientset, namespace string) tea.Cmd {
 	return func() tea.Msg {
@@ -353,6 +379,8 @@ func fetchData(clientset *kubernetes.Clientset, namespace string) tea.Cmd {
 				Status:    status,
 				Restarts:  restarts,
 				Age:       time.Since(pod.CreationTimestamp.Time),
+				CPUReq:    totalResourceRequest(pod, "cpu"),
+				MemReq:    totalResourceRequest(pod, "memory"),
 			})
 		}
 
@@ -406,6 +434,16 @@ func statusPriority(status string) int {
 	default:
 		return 2
 	}
+}
+
+func totalResourceRequest(pod corev1.Pod, resourceName string) resource.Quantity {
+	total := resource.Quantity{}
+	for _, container := range pod.Spec.Containers {
+		if req, ok := container.Resources.Requests[corev1.ResourceName(resourceName)]; ok {
+			total.Add(req)
+		}
+	}
+	return total
 }
 
 func tickEvery() tea.Cmd {
