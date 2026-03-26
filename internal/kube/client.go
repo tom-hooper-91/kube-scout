@@ -13,7 +13,7 @@ import (
 // NewClient creates a Kubernetes clientset. It tries in-cluster config first,
 // then falls back to the provided kubeconfig path or the default ~/.kube/config.
 func NewClient(kubeconfigPath string) (*kubernetes.Clientset, error) {
-	config, err := buildConfig(kubeconfigPath)
+	config, err := BuildRestConfig(kubeconfigPath)
 	if err != nil {
 		return nil, fmt.Errorf("building kubeconfig: %w", err)
 	}
@@ -22,6 +22,11 @@ func NewClient(kubeconfigPath string) (*kubernetes.Clientset, error) {
 		return nil, fmt.Errorf("creating kubernetes client: %w", err)
 	}
 	return clientset, nil
+}
+
+// BuildRestConfig returns a rest.Config for the cluster.
+func BuildRestConfig(kubeconfigPath string) (*rest.Config, error) {
+	return buildConfig(kubeconfigPath)
 }
 
 func buildConfig(kubeconfigPath string) (*rest.Config, error) {

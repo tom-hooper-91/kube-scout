@@ -1,0 +1,20 @@
+apiVersion: scout.io/v1alpha1
+kind: HealthCheck
+metadata:
+  name: nginx-check
+spec:
+  targetDeployment: nginx-healthy
+  namespace: scout-demo
+  intervalSeconds: 15
+  minReady: 2
+
+---
+apiVersion: scout.io/v1alpha1
+kind: HealthCheck
+metadata:
+  name: resource-hog-check
+spec:
+  targetDeployment: resource-hog
+  namespace: scout-demo
+  intervalSeconds: 20
+  minReady: 1
