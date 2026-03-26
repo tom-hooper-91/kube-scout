@@ -1,0 +1,125 @@
+# Sample workloads for kube-scout development
+# Deploy with: kubectl apply -f deploy/sample-workloads.yaml
+
+# --- Namespace ---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: scout-demo
+
+---
+# --- Healthy nginx deployment ---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-healthy
+  namespace: scout-demo
+  labels:
+    app: nginx
+    tier: frontend
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: nginx
+  template:
+    metadata:
+      labels:
+        app: nginx
+        tier: frontend
+    spec:
+      containers:
+      - name: nginx
+        image: nginx:1.27
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 100m
+            memory: 128Mi
+
+---
+# --- Service for nginx ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nginx-service
+  namespace: scout-demo
+spec:
+  selector:
+    app: nginx
+  ports:
+  - port: 80
+    targetPort: 80
+  type: ClusterIP
+
+---
+# --- Crashlooping pod ---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: crashloop-example
+  namespace: scout-demo
+  labels:
+    app: crashloop
+    tier: backend
+spec:
+  containers:
+  - name: crash
+    image: busybox
+    command: ["sh", "-c", "echo 'about to crash'; exit 1"]
+    resources:
+      requests:
+        cpu: 10m
+        memory: 16Mi
+
+---
+# --- Completed Job ---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: hello-job
+  namespace: scout-demo
+spec:
+  template:
+    spec:
+      containers:
+      - name: hello
+        image: busybox
+        command: ["echo", "Hello from kube-scout!"]
+      restartPolicy: Never
+  backoffLimit: 2
+
+---
+# --- Long-running pod with high resource requests (pending if cluster is small) ---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: resource-hog
+  namespace: scout-demo
+  labels:
+    app: resource-hog
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: resource-hog
+  template:
+    metadata:
+      labels:
+        app: resource-hog
+    spec:
+      containers:
+      - name: hog
+        image: busybox
+        command: ["sh", "-c", "while true; do echo thinking...; sleep 30; done"]
+        resources:
+          requests:
+            cpu: 50m
+            memory: 32Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
